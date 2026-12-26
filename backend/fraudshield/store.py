@@ -1,0 +1,44 @@
+"""SQLite local preview or PostgreSQL with parameterized, session-scoped queries."""
+import contextlib, os, sqlite3, json, time
+from pathlib import Path
+class Store:
+    def __init__(self,url=None):
+        self.url=url or os.getenv('DATABASE_URL','')
+        self.pg=self.url.startswith(('postgresql://','postgres://'))
+        if self.url and not self.pg and not self.url.startswith('sqlite:///'):
+            raise ValueError('Unsupported database URL')
+        self.path=self.url[10:] if self.url.startswith('sqlite:///') else os.getenv('FRAUD_SQLITE_PATH','./fraudshield-local.sqlite3')
+        if not self.pg: Path(self.path).parent.mkdir(parents=True,exist_ok=True)
+        with self.connect() as c:
+            self.execute(c,'''CREATE TABLE IF NOT EXISTS transactions (
+            id TEXT PRIMARY KEY, session_id TEXT NOT NULL, created DOUBLE PRECISION NOT NULL, payload TEXT NOT NULL)''')
+            self.execute(c,'CREATE INDEX IF NOT EXISTS tx_session_created ON transactions(session_id,created)')
+    @contextlib.contextmanager
+    def connect(self):
+        if self.pg:
+            import psycopg
+            c=psycopg.connect(self.url,connect_timeout=5)
+        else: c=sqlite3.connect(self.path,timeout=10)
+        try:
+            yield c
+            c.commit()
+        except Exception:
+            c.rollback(); raise
+        finally: c.close()
+    def execute(self,c,q,p=()):
+        return c.execute(q.replace('?','%s') if self.pg else q,p)
+    @property
+    def mode(self): return 'PostgreSQL' if self.pg else 'SQLite preview'
+    def add(self,session,rows):
+        with self.connect() as c:
+            now=time.time()
+            self.execute(c,'DELETE FROM transactions WHERE created < ?', (now-86400,))
+            for row in rows:
+                self.execute(c,'INSERT INTO transactions (id,session_id,created,payload) VALUES (?,?,?,?)',(row['id'],session,now,json.dumps(row)))
+            self.execute(c,'DELETE FROM transactions WHERE session_id=? AND id NOT IN (SELECT id FROM transactions WHERE session_id=? ORDER BY created DESC,id DESC LIMIT 500)',(session,session))
+            self.execute(c,'DELETE FROM transactions WHERE id NOT IN (SELECT id FROM transactions ORDER BY created DESC,id DESC LIMIT 10000)')
+    def rows(self,session):
+        with self.connect() as c:
+            return [json.loads(row[0]) for row in self.execute(c,'SELECT payload FROM transactions WHERE session_id=? AND created>=? ORDER BY created DESC,id DESC LIMIT 500',(session,time.time()-86400)).fetchall()]
+    def reset(self,session):
+        with self.connect() as c: self.execute(c,'DELETE FROM transactions WHERE session_id=?',(session,))

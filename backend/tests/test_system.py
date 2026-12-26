@@ -1,0 +1,82 @@
+import tempfile, unittest, os, math
+from pathlib import Path
+import numpy as np
+from fastapi.testclient import TestClient
+from fraudshield.api import create_app, Limit
+from fraudshield.store import Store
+from fraudshield.model import Detector, synthetic, FEATURES
+class System(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        cls.detector=Detector()
+    def setUp(self):
+        self.tmp=tempfile.TemporaryDirectory()
+        self.store=Store(os.getenv('TEST_DATABASE_URL') or 'sqlite:///'+self.tmp.name+'/test.db')
+        self.client=TestClient(create_app(self.store,self.detector));self.client.__enter__()
+        self.a={'X-Demo-Session':'a'*32};self.b={'X-Demo-Session':'b'*32}
+        self.client.delete('/api/transactions',headers=self.a);self.client.delete('/api/transactions',headers=self.b)
+    def tearDown(self):
+        self.client.delete('/api/transactions',headers=self.a);self.client.delete('/api/transactions',headers=self.b)
+        self.client.__exit__(None,None,None);self.tmp.cleanup()
+    def test_real_model_holdout(self):
+        m=self.detector.metrics
+        self.assertEqual(m['train']+m['validation']+m['test'],24000)
+        self.assertEqual(sum(m['xgboost']['confusion'].values()),m['test'])
+        self.assertGreater(m['xgboost']['roc_auc'],.7)
+        self.assertGreater(m['xgboost']['pr_auc'],m['prevalence'])
+    def test_contributions_match_raw_margin(self):
+        from xgboost import DMatrix
+        x,_=synthetic(12)
+        booster=self.detector.model.get_booster(); dm=DMatrix(x)
+        c=booster.predict(dm,pred_contribs=True); marg=booster.predict(dm,output_margin=True)
+        np.testing.assert_allclose(c.sum(axis=1),marg,rtol=1e-4,atol=1e-4)
+    def test_prediction_and_persistence(self):
+        r=self.client.post('/api/simulate',headers=self.a,json={'count':4,'scenario':'mixed'})
+        self.assertEqual(r.status_code,200,r.text); rows=r.json();self.assertEqual(len(rows),4)
+        for row in rows:
+            self.assertTrue(0<=row['score']<=1);self.assertEqual(len(row['explanations']),4);self.assertEqual(set(row['features']),set(FEATURES))
+            self.assertEqual(row['alert'],row['score']>=self.detector.metrics['threshold'])
+        self.assertEqual({r['id'] for r in rows},{r['id'] for r in self.client.get('/api/transactions',headers=self.a).json()})
+        self.assertEqual(len(self.store.rows('a'*32)),4)
+        self.assertEqual(self.client.get('/api/transactions',headers=self.b).json(),[])
+    def test_clear_scoped(self):
+        for h in [self.a,self.b]:
+            self.assertEqual(self.client.post('/api/simulate',headers=h,json={'count':1}).status_code,200)
+        self.assertEqual(self.client.delete('/api/transactions',headers=self.a).status_code,200)
+        self.assertEqual(len(self.store.rows('a'*32)),0);self.assertEqual(len(self.store.rows('b'*32)),1)
+    def test_validation(self):
+        for body in ({'count':0},{'count':13},{'count':'2'},{'scenario':'unknown'},{'card_number':'not-real'},{'count':True}):
+            self.assertEqual(self.client.post('/api/simulate',headers=self.a,json=body).status_code,422)
+    def test_no_validation_echo(self):
+        r=self.client.post('/api/simulate',headers=self.a,json={'unknown':'sensitive-fake-value'})
+        self.assertEqual(r.status_code,422);self.assertNotIn('sensitive-fake-value',r.text)
+    def test_session_token(self):
+        self.assertEqual(self.client.get('/api/transactions',headers={'X-Demo-Session':"a' OR 1=1 --"}).status_code,400)
+        self.assertEqual(self.client.get('/api/transactions').status_code,422)
+    def test_origin_and_size(self):
+        blocked=self.client.post('/api/simulate',headers={**self.a,'Origin':'https://untrusted.invalid'},json={})
+        self.assertEqual(blocked.status_code,403);self.assertEqual(blocked.headers['x-content-type-options'],'nosniff')
+        self.assertEqual(self.client.post('/api/simulate',headers={**self.a,'Origin':'http://[invalid'},json={}).status_code,403)
+        self.assertEqual(self.client.post('/api/simulate',headers=self.a,content='x').status_code,415)
+        self.assertEqual(self.client.post('/api/simulate',headers={**self.a,'Content-Type':'application/json'},content='x'*4097).status_code,413)
+    def test_security_headers(self):
+        r=self.client.get('/api/health')
+        self.assertIn("frame-ancestors 'none'",r.headers['content-security-policy'])
+        self.assertEqual(r.headers['cache-control'],'no-store')
+        self.assertEqual(r.headers['x-content-type-options'],'nosniff')
+    def test_rate_limit(self):
+        l=Limit()
+        self.assertTrue(l.allows('peer',2));self.assertTrue(l.allows('peer',2));self.assertFalse(l.allows('peer',2));self.assertTrue(l.allows('other',2))
+    def test_stress_and_typical(self):
+        for scenario in ['stress','typical']:
+            r=self.client.post('/api/simulate',headers=self.a,json={'count':12,'scenario':scenario})
+            self.assertEqual(r.status_code,200,r.text); self.assertEqual(len(r.json()),12)
+    def test_frontend(self):
+        r=self.client.get('/')
+        if r.status_code==404:self.skipTest('Frontend build not present')
+        self.assertEqual(r.status_code,200)
+        self.assertIn('FraudShield AI',r.text)
+        import re
+        for file in re.findall(r'(/assets/[^" ]+)',r.text):
+            self.assertEqual(self.client.get(file).status_code,200)
+if __name__=='__main__': unittest.main()

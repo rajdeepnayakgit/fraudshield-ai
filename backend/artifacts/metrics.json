@@ -1,0 +1,54 @@
+{
+  "dataset": "Synthetic financial transaction simulation",
+  "seed": 42,
+  "train": 14400,
+  "validation": 4800,
+  "test": 4800,
+  "test_fraud_count": 514,
+  "prevalence": 0.10708333333333334,
+  "threshold": 0.26000000000000006,
+  "baseline_threshold": 0.27,
+  "model": "XGBoost",
+  "xgboost": {
+    "roc_auc": 0.8604031132036074,
+    "pr_auc": 0.5950542420442207,
+    "precision": 0.572744014732965,
+    "recall": 0.6050583657587548,
+    "f1": 0.5884578997161779,
+    "accuracy": 0.909375,
+    "brier": 0.0628586858510971,
+    "confusion": {
+      "tn": 4054,
+      "fp": 232,
+      "fn": 203,
+      "tp": 311
+    }
+  },
+  "logistic_regression": {
+    "roc_auc": 0.8620842268103007,
+    "pr_auc": 0.5874091954864453,
+    "precision": 0.5854126679462572,
+    "recall": 0.5933852140077821,
+    "f1": 0.5893719806763285,
+    "accuracy": 0.9114583333333334,
+    "brier": 0.06316219070453745,
+    "confusion": {
+      "tn": 4070,
+      "fp": 216,
+      "fn": 209,
+      "tp": 305
+    }
+  },
+  "features": [
+    "amount",
+    "hour",
+    "account_age_days",
+    "transactions_last_hour",
+    "failed_attempts",
+    "new_device",
+    "international",
+    "merchant_risk",
+    "distance_km"
+  ],
+  "limitation": "Synthetic holdout only; not a production fraud model or calibrated real-world probability."
+}

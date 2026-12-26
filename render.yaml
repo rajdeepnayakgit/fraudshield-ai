@@ -1,0 +1,11 @@
+# Only deploy after Rajdeep authorizes public hosting. Connect a free Neon PostgreSQL database.
+services:
+  - type: web
+    name: fraudshield-ai
+    runtime: docker
+    plan: free
+    dockerfilePath: ./Dockerfile
+    healthCheckPath: /api/health
+    envVars:
+      - key: DATABASE_URL
+        sync: false

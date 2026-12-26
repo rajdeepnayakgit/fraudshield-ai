@@ -1,0 +1,16 @@
+.env
+.env.*
+!.env.example
+.testdeps/
+.cpudeps/
+.venv/
+node_modules/
+frontend/dist/
+__pycache__/
+*.py[cod]
+*.sqlite*
+.pytest_cache/
+*.log
+.DS_Store
+.auditdeps/
+*-audit*.json

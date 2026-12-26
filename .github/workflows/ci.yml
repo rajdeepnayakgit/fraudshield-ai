@@ -1,0 +1,38 @@
+name: FraudShield checks
+on: [push, pull_request]
+permissions:
+  contents: read
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    services:
+      postgres:
+        image: postgres:16-alpine
+        env:
+          POSTGRES_USER: fraudshield
+          POSTGRES_PASSWORD: test-only-ci-password
+          POSTGRES_DB: fraudshield
+        ports: ["5432:5432"]
+        options: >-
+          --health-cmd "pg_isready -U fraudshield -d fraudshield"
+          --health-interval 5s --health-timeout 4s --health-retries 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+          cache: npm
+          cache-dependency-path: frontend/package-lock.json
+      - run: npm ci && npm test
+        working-directory: frontend
+      - run: pip install -r requirements.txt
+        working-directory: backend
+      - run: python -m unittest discover -s tests -v
+        working-directory: backend
+      - run: python -m unittest discover -s tests -v
+        working-directory: backend
+        env:
+          TEST_DATABASE_URL: postgresql://fraudshield:test-only-ci-password@127.0.0.1:5432/fraudshield
