@@ -1,4 +1,5 @@
 import tempfile, unittest, os, math
+from datetime import datetime, timezone, timedelta
 from pathlib import Path
 import numpy as np
 from fastapi.testclient import TestClient
@@ -39,6 +40,23 @@ class System(unittest.TestCase):
         self.assertEqual({r['id'] for r in rows},{r['id'] for r in self.client.get('/api/transactions',headers=self.a).json()})
         self.assertEqual(len(self.store.rows('a'*32)),4)
         self.assertEqual(self.client.get('/api/transactions',headers=self.b).json(),[])
+    def test_batch_chronological_order(self):
+        generated=[]
+        for _ in range(2):
+            result=self.client.post('/api/simulate',headers=self.a,json={'count':8,'scenario':'stress'})
+            self.assertEqual(result.status_code,200,result.text)
+            generated.extend(result.json())
+        rows=self.client.get('/api/transactions',headers=self.a).json()
+        expected=sorted(generated,key=lambda row: datetime.fromisoformat(row['timestamp']),reverse=True)
+        self.assertEqual([r['id'] for r in rows],[r['id'] for r in expected])
+        self.assertEqual(next((r['id'] for r in rows if r['alert']),None),next((r['id'] for r in expected if r['alert']),None))
+    def test_same_storage_timestamp_and_ledger_cap(self):
+        # Random IDs intentionally oppose chronological order; existing DBs have equal created values.
+        now=datetime.now(timezone.utc)
+        records=[{'id':f'TX-order-{500-i:04d}','timestamp':(now+timedelta(microseconds=i)).isoformat(),'alert':True} for i in range(501)]
+        self.store.add('a'*32,records)
+        rows=self.client.get('/api/transactions',headers=self.a).json()
+        self.assertEqual([r['id'] for r in rows],[r['id'] for r in reversed(records[1:])])
     def test_clear_scoped(self):
         for h in [self.a,self.b]:
             self.assertEqual(self.client.post('/api/simulate',headers=h,json={'count':1}).status_code,200)

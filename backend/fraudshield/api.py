@@ -2,7 +2,7 @@
 import os, re, time, uuid, threading, secrets
 from collections import defaultdict, deque
 from contextlib import asynccontextmanager
-from datetime import datetime, timezone
+from datetime import datetime, timezone, timedelta
 from pathlib import Path
 from urllib.parse import urlsplit
 from fastapi import FastAPI, Request, HTTPException, Header, Depends
@@ -92,11 +92,16 @@ def create_app(store=None,detector=None):
         elif body.scenario=='stress': ids=(frame['transactions_last_hour']+frame['failed_attempts']+frame['new_device']*2+frame['amount']/500).sort_values(ascending=False).index[:body.count]
         else:ids=range(body.count)
         items=[]
+        last_timestamp=None
         for i in ids:
             f={k:float(frame.iloc[i][k]) for k in FEATURES}
             f['amount']=round(f['amount'],2); f['merchant_risk']=round(f['merchant_risk'],3); f['distance_km']=round(f['distance_km'],1)
             pred=app.state.detector.predict(f)
-            items.append({'id':'TX-'+uuid.uuid4().hex[:16],'timestamp':datetime.now(timezone.utc).isoformat(),'scenario':body.scenario,'features':f,**pred})
+            timestamp=datetime.now(timezone.utc)
+            if last_timestamp is not None:
+                timestamp=max(timestamp,last_timestamp+timedelta(microseconds=1))
+            last_timestamp=timestamp
+            items.append({'id':'TX-'+uuid.uuid4().hex[:16],'timestamp':timestamp.isoformat(timespec='microseconds'),'scenario':body.scenario,'features':f,**pred})
         app.state.store.add(s,items)
         return items
     @app.delete('/api/transactions')

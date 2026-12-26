@@ -16,7 +16,7 @@ test('production React bundle mounts, submits simulation, filters, explains, tog
  w.fetch=async(url,opts={})=>{
   requests.push({url,opts});let out={};if(url.endsWith('/health'))out={status:'ready',database:'PostgreSQL'};
   else if(url.endsWith('/metrics'))out=metrics;
-  else if(url.endsWith('/simulate')){assert.equal(JSON.parse(opts.body).count,8);rows=[fixture];out=rows}
+  else if(url.endsWith('/simulate')){assert.equal(JSON.parse(opts.body).count,8);rows=[{...fixture,id:'TX-fictional-new-unflagged',timestamp:'2026-01-01T12:00:02Z',alert:false,level:'low'},{...fixture,id:'TX-fictional-new-alert',timestamp:'2026-01-01T12:00:01Z'},fixture];out=rows}
   else if(url.endsWith('/transactions')){if(opts.method==='DELETE'){rows=[];out={cleared:true}}else out=rows}
   else throw new Error('Unexpected route '+url);
   return {ok:true,json:async()=>out};
@@ -27,7 +27,9 @@ test('production React bundle mounts, submits simulation, filters, explains, tog
   const button=(str)=>[...w.document.querySelectorAll('button')].find(b=>b.textContent.includes(str));
   await waitFor(()=>text().includes('PostgreSQL')&&text().includes('Risk overview'));
   button('Batch 8').click();await waitFor(()=>text().includes('TX-fictional-001')&&text().includes('Latest suspicious alert'));
+  assert.equal(w.document.querySelector('.alertrow b').textContent,'TX-fictional-new-alert');
   button('Review alert').click();await waitFor(()=>text().includes('Why this score?')&&text().includes('TreeSHAP'));
+  assert.equal(w.document.querySelector('#transaction-detail h2').textContent,'TX-fictional-new-alert');
   button('Suspicious alerts').click();await waitFor(()=>text().includes('Flagged transactions'));
   button('Model evaluation').click();await waitFor(()=>text().includes('Confusion matrix')&&text().includes('0.860'));
   button('Overview').click();await waitFor(()=>text().includes('Risk overview'));

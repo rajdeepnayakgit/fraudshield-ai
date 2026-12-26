@@ -29,16 +29,23 @@ class Store:
         return c.execute(q.replace('?','%s') if self.pg else q,p)
     @property
     def mode(self): return 'PostgreSQL' if self.pg else 'SQLite preview'
+    @property
+    def event_order(self):
+        # Every event has its own UTC ISO-8601 timestamp; created is the
+        # insertion/retention time shared by a batch. Read persisted payloads
+        # so previously saved batches are corrected without a migration.
+        timestamp = "(payload::jsonb->>'timestamp')" if self.pg else "json_extract(payload, '$.timestamp')"
+        return f"{timestamp} DESC, created DESC, id DESC"
     def add(self,session,rows):
         with self.connect() as c:
             now=time.time()
             self.execute(c,'DELETE FROM transactions WHERE created < ?', (now-86400,))
             for row in rows:
                 self.execute(c,'INSERT INTO transactions (id,session_id,created,payload) VALUES (?,?,?,?)',(row['id'],session,now,json.dumps(row)))
-            self.execute(c,'DELETE FROM transactions WHERE session_id=? AND id NOT IN (SELECT id FROM transactions WHERE session_id=? ORDER BY created DESC,id DESC LIMIT 500)',(session,session))
-            self.execute(c,'DELETE FROM transactions WHERE id NOT IN (SELECT id FROM transactions ORDER BY created DESC,id DESC LIMIT 10000)')
+            self.execute(c,f'DELETE FROM transactions WHERE session_id=? AND id NOT IN (SELECT id FROM transactions WHERE session_id=? ORDER BY {self.event_order} LIMIT 500)',(session,session))
+            self.execute(c,f'DELETE FROM transactions WHERE id NOT IN (SELECT id FROM transactions ORDER BY {self.event_order} LIMIT 10000)')
     def rows(self,session):
         with self.connect() as c:
-            return [json.loads(row[0]) for row in self.execute(c,'SELECT payload FROM transactions WHERE session_id=? AND created>=? ORDER BY created DESC,id DESC LIMIT 500',(session,time.time()-86400)).fetchall()]
+            return [json.loads(row[0]) for row in self.execute(c,f'SELECT payload FROM transactions WHERE session_id=? AND created>=? ORDER BY {self.event_order} LIMIT 500',(session,time.time()-86400)).fetchall()]
     def reset(self,session):
         with self.connect() as c: self.execute(c,'DELETE FROM transactions WHERE session_id=?',(session,))
