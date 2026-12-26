@@ -1,6 +1,8 @@
 # FraudShield AI
 ### Real-time financial fraud detection system — Rajdeep Nayak
 
+**[Try the live FraudShield AI demo](https://fraudshield-ai-taupe.vercel.app/)** · Vercel Hobby + Neon Free PostgreSQL
+
 A **synthetic-data-only** machine learning portfolio project: simulated financial transactions go through a trained XGBoost classifier, receive a risk score and TreeSHAP explanations, and appear in a responsive React risk-operations dashboard. This is a demonstration, not a payment processor or production banking fraud service.
 
 ## Architecture
@@ -81,11 +83,13 @@ TreeSHAP is generated with XGBoost's `pred_contribs=True`. The four largest abso
 - Browser CSP, frame denial, content-type and referrer protections; React text escaping; secrets environment-only. TLS is provided by the eventual host.
 - No private information in source or demo. Limitations: no authoritative financial validation, adversarial evasion model, drift monitoring, authentication, hardened cloud WAF, regulatory controls or formal penetration test. Treat this as a portfolio prototype.
 
-## Free hosting option (not deployed)
+## Free hosting — live public demo
 
-**Render Free Docker web service + Neon Free PostgreSQL**. After publication is approved, connect the single GitHub repo to Render, select the Free compute plan and the existing Dockerfile, and put only the Neon TLS connection string in the private `DATABASE_URL` environment setting. Health check: `/api/health`. Render supplies PORT. The bundled model avoids retraining during cold start. Free tier may suspend/limit service; Render free instances are 512 MB and spin down after inactivity. Neon imposes quota/storage limits; neither is guaranteed to remain free or available indefinitely. Check current account eligibility and whether verification/payment is requested, and do not enable billing. If a free account cannot be used, the local Docker version remains free to run. No deployment was made as part of the private build.
+The public demo is deployed at [FraudShield AI](https://fraudshield-ai-taupe.vercel.app/) on Vercel Hobby with a dedicated Neon Free PostgreSQL database. The same trained model and React/FastAPI code are used. Live tests confirmed synthetic Batch 8, transaction stream start/pause, suspicious alerts, TreeSHAP explanation, and the same session ledger after refresh. No payment details were added.
 
-Official references: [Render free services](https://render.com/docs/free), [Docker on Render](https://render.com/docs/docker), [Neon plans](https://neon.com/docs/introduction/plans).
+The optional serverless configuration is in `main.py`, `requirements.txt`, `.python-version` and `vercel.json`. Set the dedicated database's TLS-enabled `DATABASE_URL` only in your deployment's sensitive environment settings; do not commit it. The Docker Compose setup remains the full local alternative. Vercel Hobby and Neon Free have resource quotas, cold starts, and no production banking guarantee. In-memory rate limiting is per function instance, not a distributed WAF. Render was tried but required card verification; it was not deployed there.
+
+Official references: [Vercel Hobby](https://vercel.com/docs/plans/hobby), [FastAPI deployment](https://vercel.com/docs/frameworks/backend/fastapi), [Neon plans](https://neon.com/docs/introduction/plans).
 
 ## Tests and portfolio notes
 

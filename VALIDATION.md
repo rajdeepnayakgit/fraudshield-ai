@@ -10,8 +10,13 @@
 - Docker Compose, GitHub workflow and Render blueprint parsed as valid YAML. Source compiled successfully. No app code or UI includes ChatGPT branding.
 - Existing Agentic RAG AI and VOICEAI repositories not changed by this project.
 
-## Not verified
+## Hosted deployment verification — 26 December 2026
+- Public Vercel Hobby + Neon Free PostgreSQL deployment verified at https://fraudshield-ai-taupe.vercel.app/.
+- Browser showed Ready / PostgreSQL, 8 stress transactions scored and stored, TreeSHAP explanation displayed, same ledger recovered after refresh; stream added 4 synthetic transactions before pause.
+- No payment details, no changes to existing projects. Desktop browser interaction verified; mobile-specific layout remains unverified.
+
+## Remaining limitations
 - On Rajdeep’s Windows laptop, the screenshots confirmed successful Docker Compose build/startup, PostgreSQL health, and Uvicorn listening on port 8000. Independent cloud browser UI and mobile visual checks remain outstanding.
-- Cloud browser could not reach the private local preview. Frontend interaction tests passed in JSDOM and responsive CSS is included, but actual desktop/mobile browser visual layout is not independently verified.
-- Free hosting not yet provisioned; memory/latency on a free cloud service remain unmeasured.
+- Cloud browser could not reach the original private local preview; the hosted desktop interaction was subsequently verified. Responsive CSS is included; mobile visual layout remains unverified.
+- Free hosting is live; no sustained load, quota, or memory benchmark was performed.
 - This is a synthetic portfolio prototype, not production banking security, fraud performance, or an independent penetration test.
