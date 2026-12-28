@@ -1,4 +1,5 @@
 import tempfile, unittest, os, math
+from unittest.mock import patch
 from datetime import datetime, timezone, timedelta
 from pathlib import Path
 import numpy as np
@@ -77,6 +78,35 @@ class System(unittest.TestCase):
         self.assertEqual(self.client.post('/api/simulate',headers={**self.a,'Origin':'http://[invalid'},json={}).status_code,403)
         self.assertEqual(self.client.post('/api/simulate',headers=self.a,content='x').status_code,415)
         self.assertEqual(self.client.post('/api/simulate',headers={**self.a,'Content-Type':'application/json'},content='x'*4097).status_code,413)
+    def test_health_checks_real_database_and_recovers(self):
+        self.assertTrue(self.store.ping())
+        with patch.object(self.store,'ping',side_effect=RuntimeError('private-connection-string')):
+            r=self.client.get('/api/health')
+            self.assertEqual(r.status_code,503)
+            self.assertEqual(r.json()['status'],'unavailable')
+            self.assertNotIn('private-connection-string',r.text)
+            self.assertEqual(r.headers['cache-control'],'no-store')
+        r=self.client.get('/api/health')
+        self.assertEqual(r.status_code,200)
+        self.assertEqual(r.json()['status'],'ready')
+        self.assertEqual(r.json()['version'],'1.1.0')
+    def test_lazy_schema_startup_recovers_after_failed_connection(self):
+        local=Store('sqlite:///'+self.tmp.name+'/lazy.db')
+        with patch('fraudshield.store.sqlite3.connect',side_effect=OSError('temporary outage')):
+            with TestClient(create_app(local,self.detector)) as client:
+                self.assertEqual(client.get('/api/health').status_code,503)
+        with TestClient(create_app(local,self.detector)) as client:
+            self.assertEqual(client.get('/api/health').status_code,200)
+            self.assertEqual(client.get('/api/transactions',headers=self.a).json(),[])
+    def test_score_precision_preserves_threshold_decision(self):
+        cutoff=self.detector.metrics['threshold']
+        features=synthetic(1)[0].iloc[0].to_dict()
+        for exact,flag in [(cutoff-0.00000001,False),(cutoff,True),(cutoff+0.00000001,True)]:
+            with patch.object(self.detector.model,'predict_proba',return_value=np.array([[1-exact,exact]])):
+                row=self.detector.predict(features)
+            self.assertEqual(row['score'],float(exact))
+            self.assertEqual(row['alert'],flag)
+            self.assertEqual(row['score']>=cutoff,flag)
     def test_security_headers(self):
         r=self.client.get('/api/health')
         self.assertIn("frame-ancestors 'none'",r.headers['content-security-policy'])

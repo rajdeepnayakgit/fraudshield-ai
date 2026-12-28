@@ -23,8 +23,8 @@ Python 3.12 · Scikit-learn · XGBoost (CPU) · FastAPI · PostgreSQL · React �
 
 - Start/pause live simulation (one transaction every three seconds), batch of eight, typical/mixed/high-risk stress scenarios.
 - Server-side model predictions, risk labels, suspicious transaction alerts and transaction-level TreeSHAP explanations.
-- Session-scoped ledger and dashboard with risk trends, transaction filters and honest holdout metrics. Frontend is designed responsively for mobile.
-- PostgreSQL-backed persistence with a SQLite local-preview fallback. Session ledger capped at 500 transactions; database capped at 10,000 synthetic rows with 24-hour read expiry.
+- Session-scoped ledger and dashboard with risk trends, transaction filters and honest holdout metrics. Ledger pagination exposes every retained row (up to 500), and the Suspicious alerts view always shows only model-flagged transactions. Frontend is designed responsively for mobile.
+- PostgreSQL-backed persistence with a SQLite local-preview fallback. Readiness probes verify database access, and a retry control reconnects after temporary outages without restarting the stream. Session ledger capped at 500 transactions; database capped at 10,000 synthetic rows with 24-hour read expiry.
 - Strict synthetic-only API, no credit card numbers, customer records, actual payment or financial decisions.
 
 ## Run locally — full stack
@@ -73,7 +73,7 @@ The generator creates 24,000 deterministic synthetic samples with nine features.
 
 XGBoost's chosen validation threshold is 0.26. On the 4,800-sample holdout it produced 311 true positives, 232 false positives, 203 false negatives, 4,054 true negatives; 514 transactions were labeled fraud (10.7%). The baseline slightly beats XGBoost on ROC-AUC/F1; XGBoost wins average precision and recall. These are **synthetic holdout** results, not real bank fraud performance, calibrated risk probabilities, or promises of generalization. High-risk stress samples are for UI demonstration and do not enter training or reported metrics.
 
-TreeSHAP is generated with XGBoost's `pred_contribs=True`. The four largest absolute contributions are displayed in raw log-odds units; they explain the model, not causal fraud.
+TreeSHAP is generated with XGBoost's `pred_contribs=True`. The detailed view includes all nine input features, including merchant risk. Scores retain full model precision and the UI shows a less-than-cutoff indicator for unflagged values that round to the threshold. The four largest absolute contributions are displayed in raw log-odds units; they explain the model, not causal fraud.
 
 ## Security scope
 
