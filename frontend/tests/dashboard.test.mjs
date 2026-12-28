@@ -38,3 +38,78 @@ test('production React bundle mounts, submits simulation, filters, explains, tog
   assert.equal(errors.length,0,errors.join('\n'));
  }finally{w.close()}
 });
+
+async function mockDashboard(handler, verify){
+ const errors=[];const console=new VirtualConsole();console.on('jsdomError',e=>errors.push(String(e)));
+ const dom=new JSDOM('<!doctype html><div id="root"></div>',{url:'https://fictional.local/',runScripts:'outside-only',virtualConsole:console,pretendToBeVisual:true});
+ const w=dom.window;
+ w.fetch=async(url,opts={})=>{const [ok,out]=await handler(url,opts);return {ok,json:async()=>out}};
+ const ui={w,text:()=>w.document.body.textContent,button:(str)=>[...w.document.querySelectorAll('button')].find(b=>b.textContent.includes(str)),rows:()=>[...w.document.querySelectorAll('tbody tr')]};
+ try{w.eval(bundle);await verify(ui);assert.deepEqual(errors,[])}finally{w.close()}
+}
+test('database startup outage and simulation failure both support explicit retry',async()=>{
+ let ready=false, ledgerFails=false, simulationFails=false, rows=[fixture];
+ await mockDashboard((url,opts)=>{
+  if(url.endsWith('/health'))return ready?[true,{status:'ready',database:'PostgreSQL'}]:[false,{detail:'Database temporarily unavailable. Please retry.'}];
+  if(url.endsWith('/metrics'))return [true,metrics];
+  if(url.endsWith('/simulate'))return simulationFails?[false,{detail:'Service temporarily unavailable'}]:[true,rows];
+  if(url.endsWith('/transactions')){if(ledgerFails)return [false,{detail:'Ledger temporarily unavailable'}];if(opts.method==='DELETE'){rows=[];return [true,{cleared:true}]}return [true,rows]}
+  throw new Error(url)
+ },async({w,text,button})=>{
+  await waitFor(()=>text().includes('Database temporarily unavailable'));
+  assert.ok(button('Batch 8').disabled);assert.ok(w.document.querySelector('.connection .dot.off'));
+  ready=true;ledgerFails=true;button('Retry connection').click();
+  await waitFor(()=>text().includes('Ledger temporarily unavailable'));
+  assert.ok(button('Batch 8').disabled);
+  ledgerFails=false;button('Retry connection').click();
+  await waitFor(()=>!button('Batch 8').disabled);assert.equal(w.document.querySelector('[role="alert"]'),null);
+  assert.ok(!w.document.querySelector('.connection .dot.off'));assert.ok(text().includes('PostgreSQL'));
+  simulationFails=true;button('Batch 8').click();
+  await waitFor(()=>text().includes('Service temporarily unavailable'));
+  assert.ok(button('Batch 8').disabled);assert.ok(w.document.querySelector('.connection .dot.off'));
+  simulationFails=false;button('Retry connection').click();
+  await waitFor(()=>!button('Batch 8').disabled);assert.equal(w.document.querySelector('[role="alert"]'),null);
+  button('Clear session').click();await waitFor(()=>text().includes('Showing 0–0 of 0'));
+  assert.ok(text().includes('Ready'));assert.equal(w.document.querySelector('[role="alert"]'),null);
+ });
+});
+test('500-row ledger has accessible pages, alerts stay flagged, and filters reset page',async()=>{
+ let rows=Array.from({length:500},(_,i)=>({...fixture,id:'TX-test-'+String(i).padStart(3,'0'),alert:i%2===0,level:i%2===0?'high':'low',score:i%2===0?.5:.1}));
+ await mockDashboard((url,opts)=>{
+  if(url.endsWith('/health'))return [true,{status:'ready',database:'PostgreSQL'}];
+  if(url.endsWith('/metrics'))return [true,metrics];
+  if(url.endsWith('/transactions')){if(opts.method==='DELETE'){rows=[];return [true,{cleared:true}]}return [true,rows]}
+  throw new Error(url)
+ },async({w,text,button,rows:table})=>{
+  await waitFor(()=>text().includes('Showing 1–50 of 500'));
+  assert.equal(table().length,50);assert.ok(button('Previous').disabled);
+  for(let i=1;i<10;i++){button('Next').click();await waitFor(()=>text().includes('Page '+(i+1)+' of 10'))}
+  assert.ok(table()[49].textContent.includes('TX-test-499'));assert.ok(button('Next').disabled);
+  const filter=w.document.querySelector('select[aria-label="Filter"]')||[...w.document.querySelectorAll('select')].find(s=>s.options[0].value==='all');
+  filter.value='low';filter.dispatchEvent(new w.Event('change',{bubbles:true}));
+  await waitFor(()=>text().includes('Showing 1–50 of 250'));assert.ok(table().every(r=>r.textContent.includes('Low')));
+  button('Suspicious alerts').click();await waitFor(()=>text().includes('Flagged transactions'));
+  assert.ok(table().every(r=>r.textContent.includes('Suspicious')));assert.equal([...w.document.querySelectorAll('select')].filter(s=>s.options[0].value==='all').length,0);
+  button('Next').click();await waitFor(()=>text().includes('Showing 51–100 of 250'));assert.ok(table().every(r=>r.textContent.includes('Suspicious')));
+  button('Overview').click();await waitFor(()=>text().includes('Showing 1–50 of 500'));
+  button('Clear session').click();await waitFor(()=>text().includes('Showing 0–0 of 0'));assert.ok(button('Next').disabled);
+ });
+});
+test('boundary score display is consistent with stored flag and all nine input features are visible',async()=>{
+ const low={...fixture,id:'TX-below-boundary',score:.25984773,alert:false,level:'review',features:{...fixture.features,merchant_risk:.812},explanations:[{feature:'merchant_risk',label:'Merchant risk',value:.812,contribution:.25,direction:'raises'}]};
+ const high={...fixture,id:'TX-at-boundary',score:metrics.threshold,alert:true,level:'high'};
+ await mockDashboard((url)=>{
+  if(url.endsWith('/health'))return [true,{status:'ready',database:'PostgreSQL'}];
+  if(url.endsWith('/metrics'))return [true,metrics];
+  if(url.endsWith('/transactions'))return [true,[low,high]];
+  throw new Error(url)
+ },async({w,text,rows} )=>{
+  await waitFor(()=>rows().length===2);
+  assert.equal(rows()[0].cells[2].textContent,'<26.0%');assert.equal(rows()[1].cells[2].textContent,'26.0%');
+  assert.ok([...w.document.querySelectorAll('svg rect title')].some(x=>x.textContent.includes('<26.0%')));
+  rows()[0].querySelector('button').click();await waitFor(()=>text().includes('Why this score?'));
+  assert.equal(w.document.querySelector('.detailscore strong').textContent,'<26.0%');
+  assert.equal(w.document.querySelectorAll('.featuregrid>div').length,9);
+  assert.ok([...w.document.querySelectorAll('.featuregrid>div')].some(x=>x.textContent.includes('merchant risk')&&x.textContent.includes('0.812')));
+ });
+});

@@ -36,7 +36,7 @@ def create_app(store=None,detector=None):
         app.state.store=store or Store()
         app.state.detector=detector or Detector()
         yield
-    app=FastAPI(title='FraudShield AI',version='1.0.0',lifespan=lifespan,docs_url=None,redoc_url=None,openapi_url=None)
+    app=FastAPI(title='FraudShield AI',version='1.1.0',lifespan=lifespan,docs_url=None,redoc_url=None,openapi_url=None)
     @app.exception_handler(RequestValidationError)
     async def invalid_request(request, exc):
         # Do not echo arbitrary user-supplied fields back to the browser.
@@ -78,7 +78,14 @@ def create_app(store=None,detector=None):
         if not re.fullmatch(r'[0-9a-f]{32}',x_demo_session): raise HTTPException(400,'Invalid demo session')
         return x_demo_session
     @app.get('/api/health')
-    def health(): return {'status':'ready','database':app.state.store.mode,'synthetic_only':True}
+    def health():
+        mode=app.state.store.mode
+        try:
+            if not app.state.store.ping(): raise RuntimeError('Database not ready')
+        except Exception:
+            return JSONResponse({'status':'unavailable','database':mode,'synthetic_only':True,
+                                 'detail':'Database temporarily unavailable. Please retry.'},503)
+        return {'status':'ready','database':mode,'synthetic_only':True,'version':'1.1.0'}
     @app.get('/api/metrics')
     def metrics(): return app.state.detector.metrics
     @app.get('/api/transactions')

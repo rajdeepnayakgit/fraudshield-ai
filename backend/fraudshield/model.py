@@ -72,7 +72,7 @@ class Detector:
         p=float(self.model.predict_proba(x)[0,1]); cutoff=self.metrics['threshold']
         contrib=self.model.get_booster().predict(DMatrix(x),pred_contribs=True)[0]
         ix=sorted(range(len(FEATURES)),key=lambda i:abs(contrib[i]),reverse=True)[:4]
-        return {'score':round(p,5),'alert':p>=cutoff,
+        return {'score':p,'alert':p>=cutoff,
            'level':'high' if p>=cutoff else ('review' if p>=cutoff*.5 else 'low'),
            'explanations':[{'feature':FEATURES[i],'label':LABELS[i],'value':round(float(features[FEATURES[i]]),2),
               'contribution':round(float(contrib[i]),5),'direction':'raises' if contrib[i]>0 else 'lowers'} for i in ix],
