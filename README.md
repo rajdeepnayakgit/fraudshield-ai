@@ -1,104 +1,145 @@
 # FraudShield AI
-### Real-time financial fraud detection system — Rajdeep Nayak
+### Real-data fraud detection and ML monitoring — Rajdeep Nayak
 
-**[Try the live FraudShield AI demo](https://fraudshield-ai-taupe.vercel.app/)** · Vercel Hobby + Neon Free PostgreSQL
+[**Live demo**](https://fraudshield-ai-taupe.vercel.app/) · FastAPI · Scikit-learn · XGBoost · React · PostgreSQL · Docker
 
-A **synthetic-data-only** machine learning portfolio project: simulated financial transactions go through a trained XGBoost classifier, receive a risk score and TreeSHAP explanations, and appear in a responsive React risk-operations dashboard. This is a demonstration, not a payment processor or production banking fraud service.
+A production-style **portfolio research application** that trains on the historical, anonymized ULB credit card fraud dataset, runs server-side predictions on a bounded held-out data replay, explains scores with TreeSHAP, and monitors data/prediction drift and API performance. The original synthetic simulator remains available as a separately labeled legacy demo. Neither mode moves money, monitors a real bank feed, or makes actual banking decisions.
 
 ## Architecture
 
-```text
-Synthetic generator → FastAPI validation → trained XGBoost classifier
-                            │                      │
-                            │              TreeSHAP log-odds drivers
-                            ▼                      ▼
-                     PostgreSQL session ledger ← score / alert
-                            │
-                 React dashboard + model evaluation
+```mermaid
+flowchart LR
+  D[ULB historical CSV] --> S[Chronological time-group split]
+  S --> T[Train only: feature engineering and weighting]
+  T --> L[Logistic regression]
+  T --> R[Random forest]
+  T --> X[XGBoost]
+  L --> V[Validation AP selection and F1 threshold]
+  R --> V
+  X --> V
+  V --> A[Versioned model, metrics, training PSI reference]
+  S --> H[Untouched test evaluation and bounded replay]
+  A --> API[FastAPI inference and TreeSHAP]
+  H --> API
+  API --> DB[(PostgreSQL session ledger and telemetry)]
+  DB --> M[Feature and prediction PSI; API performance history]
+  API --> UI[React 3D risk dashboard]
+  M --> UI
+  UI -->|validated session-scoped replay| API
 ```
 
-Python 3.12 · Scikit-learn · XGBoost (CPU) · FastAPI · PostgreSQL · React · Docker
+The offline pipeline selects a model and threshold solely from validation data. The application never trains on incoming replay requests. All inference and explanation computations occur on the server. Browser controls are separate from model decisions; a session token scopes the historical replay and monitoring state without identifying a real customer.
 
-## Features
+## Dataset and reproduction
 
-- Start/pause live simulation (one transaction every three seconds), batch of eight, typical/mixed/high-risk stress scenarios.
-- Server-side model predictions, risk labels, suspicious transaction alerts and transaction-level TreeSHAP explanations.
-- Session-scoped ledger and dashboard with risk trends, transaction filters and honest holdout metrics. Ledger pagination exposes every retained row (up to 500), and the Suspicious alerts view always shows only model-flagged transactions. Frontend is designed responsively for mobile.
-- PostgreSQL-backed persistence with a SQLite local-preview fallback. Readiness probes verify database access, and a retry control reconnects after temporary outages without restarting the stream. Session ledger capped at 500 transactions; database capped at 10,000 synthetic rows with 24-hour read expiry.
-- Strict synthetic-only API, no credit card numbers, customer records, actual payment or financial decisions.
+- [ULB Machine Learning Group / Worldline: Credit Card Fraud Detection](https://www.kaggle.com/datasets/mlg-ulb/creditcardfraud), historical European cardholder transactions covering two days in September 2013; anonymized PCA components V1–V28, relative elapsed Time, Amount and binary Class label.
+- Source mirror: [creditcard.csv](https://storage.googleapis.com/download.tensorflow.org/data/creditcard.csv), SHA-256 `76274b691b16a6c49d3f159c883398e03ccd6d1ee12d9d8ee38f4b4b98551a89`.
+- Dataset license: [Open Database License 1.0](https://opendatacommons.org/licenses/odbl/1-0/) and [Database Contents License 1.0](https://opendatacommons.org/licenses/dbcl/1-0/). Credit the source when reusing the replay subset. Raw CSV is deliberately excluded from the repository. Amount is displayed in source units (currency is not established by the dataset).
+- Attribution: Dal Pozzolo et al., *Calibrating Probability with Undersampling for Unbalanced Classification*, 2015 IEEE Symposium Series on Computational Intelligence, and the ULB/Worldline collaboration. Dataset [reference and citation information](https://www.kaggle.com/datasets/mlg-ulb/creditcardfraud).
 
-## Run locally — full stack
+Download the public source yourself and train locally; no production credentials are needed. Python 3.12 and Node 22; pin the versions in `backend/requirements.txt`.
 
-Install Docker Desktop and start it. On Windows, open PowerShell in the extracted folder and run `powershell -ExecutionPolicy RemoteSigned -File .\start-windows.ps1` (review the script first; it creates a local random demo password and starts Docker Compose), or use the manual steps below:
-
-1. Copy `.env.example` to `.env` and replace its placeholder with a randomly generated hex password (not a real banking password). On Windows PowerShell use `Copy-Item .env.example .env`. Generate a new password using `python -c "import secrets; print(secrets.token_hex(24))"`.
-2. Run `docker compose up --build`.
-3. Open http://localhost:8000. The connection panel should say PostgreSQL. Click **Batch 8** or **Start stream**, select a transaction's **Explain** button, and open **Model evaluation**.
-4. To stop, run `docker compose down`. Do not use `-v` unless you intend to delete the synthetic PostgreSQL volume.
-
-Postgres is not exposed to the host; the app is bound to localhost for local use. The app image runs a non-root user. Compose starts PostgreSQL and waits for health.
-
-## Run without Docker (development / SQLite preview)
-
-From the root, install Python 3.12 and Node 22. Create a virtual environment, activate it, and run:
 ```bash
-cd frontend
-npm ci
-npm run build
-cd ../backend
-python -m pip install -r requirements.txt
+python -m venv .venv
+# Activate .venv according to your OS
+python -m pip install -r backend/requirements.txt
+mkdir -p backend/data
+curl -L --fail -o backend/data/creditcard.csv https://storage.googleapis.com/download.tensorflow.org/data/creditcard.csv
+```
+
+Run `python backend/training/train_ulb.py --csv backend/data/creditcard.csv --out backend/artifacts --threads 2` from the repository root. See the measured run details in [the verification report](VALIDATION.md). The dataset has 284,807 rows, 492 frauds (0.1727%), and 284,315 legitimate transactions. Exact timestamp ties stay on one side of each chronological boundary. PCA features originate from the public dataset; this project cannot independently verify whether the original PCA transformation was fitted on a historical training-only partition.
+
+| Partition | Rows | Fraud | Time range (relative seconds) |
+| --- | ---: | ---: | --- |
+| Train | 170,882 | 360 | 0–120395 |
+| Validation | 56,963 | 57 | 120396–145247 |
+| Test | 56,962 | 75 | 145248–172792 |
+
+Engineered features include V1–V28, `log1p(Amount)`, and elapsed-time sine/cosine (24h periodicity, not an inferred wall-clock time). Fit preprocessing exclusively on training data. Class weighting handles imbalance; no test-label resampling or threshold tuning. Select by validation average precision (AP, PR-AUC metric); select each candidate's decision threshold by validation F1. The held-out test metrics below are measured on the full, untouched chronological test set. Uncalibrated model scores are not fraud probabilities.
+
+## Measured model comparison
+
+| Candidate | Validation AP | Test AP | Test ROC-AUC | Precision | Recall | F1 |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| Logistic regression | 0.756950 | 0.748019 | 0.981451 | 0.960000 | 0.640000 | 0.768000 |
+| Random forest | 0.761567 | 0.811332 | 0.956574 | 0.876923 | 0.760000 | 0.814286 |
+| **XGBoost (selected)** | **0.764331** | 0.790595 | 0.979341 | 0.901639 | 0.733333 | 0.808824 |
+
+XGBoost wins validation AP, the pre-declared selection metric. Random forest's test AP is higher but choosing it after observing the held-out test would invalidate the test as an independent estimate. Do not present the test-set comparison as proof that XGBoost dominates every metric.
+
+At the XGBoost validation-selected cutoff **0.9828642607**, the held-out confusion matrix is:
+
+| Actual / predicted | Legitimate | Fraud flag |
+| --- | ---: | ---: |
+| Legitimate | 56,881 TN | 6 FP |
+| Fraud | 20 FN | 55 TP |
+
+The selected detector misses 20 of 75 labeled test frauds and incorrectly flags 6 of 56,887 genuine test transactions. The errors matter despite high ROC-AUC. The evaluation screen shows the measured false positives/negatives, confusion and model comparison; transaction-level TreeSHAP contributions are in the model's raw log-odds space and are not causal explanations. No real customer identities or account data are exposed.
+
+## Runtime and safeguards
+
+- The default real-data workspace predicts on a bounded 814-row held-out historical replay (75 labeled frauds intentionally included for demonstration), not a live financial network. It is ordered by source time and fraud-enriched, unlike the full held-out distribution. The legacy synthetic mode is retained separately.
+- Data/prediction PSI uses training reference distributions and observed session samples. Small samples are marked insufficient; PSI thresholds are diagnostic heuristics (not accuracy/fraud-rate guarantees). A historical replay can differ from the training distribution, especially if sampling changes; never equate this with current bank model drift.
+- Server-observed API request timing, errors, throughput and inference timing are measured; no fabricated metrics. Historical views are scoped to the current anonymous session. The five-minute API window covers replay POST and ledger GET; 403/429 and unrelated routes are excluded from telemetry persistence, while Locust measures all response codes for its workload.
+- Existing 3D UI, explainability, pagination, model views, pause controls, database readiness and stale asset recovery remain.
+- Strict validation, bounded batch size, same-origin mutations, session token validation, parameterized storage, retained CSP/referrer/frame protections, no customer uploads or secrets in source. The existing in-memory rate limiter is per process, not distributed protection.
+- Public portfolio demo, **not** a regulated or hardened production banking system. No authentication/role management, security/compliance certification, live fraud labels, production drift baseline, current-world calibration, or formal penetration test.
+
+## Run locally (Docker / PostgreSQL)
+
+Install Docker Desktop and start it. Copy `.env.example` to `.env`; use a generated demo database password, not a personal password. The Windows helper `start-windows.ps1` performs local configuration; review it before running.
+
+```bash
+docker compose up --build
+# Open http://localhost:8000
+docker compose down
+```
+
+PostgreSQL remains private to the Docker network; the app binds to localhost on the host. Do not use `down -v` unless you intend to delete the disposable demo ledger. The Docker image runs a non-root user. Model artifacts are bundled; training is separate.
+
+## Run locally without Docker (SQLite)
+
+```bash
+npm ci --prefix frontend
+npm run build --prefix frontend
+python -m pip install -r backend/requirements.txt
+cd backend
 python -m uvicorn fraudshield.api:app --host 127.0.0.1 --port 8000
 ```
-Open http://localhost:8000. This mode uses SQLite by default, clearly labeled in the dashboard; set a valid `DATABASE_URL` for PostgreSQL instead.
 
-## Genuine ML training and evaluation
+For PostgreSQL, set `DATABASE_URL` securely in your local environment. No DB credentials should be committed.
 
-Run from `backend`:
+## Regression and load testing
+
 ```bash
-python -m fraudshield.model
+npm test --prefix frontend
+cd backend
 python -m unittest discover -s tests -v
+# Repeat with TEST_DATABASE_URL set to a disposable PostgreSQL database.
 ```
 
-The generator creates 24,000 deterministic synthetic samples with nine features. The fraud label is a stochastic function of noisy features and interactions; no label or target-derived field is provided to either classifier. A stratified split assigns 14,400 training, 4,800 validation, and 4,800 holdout examples. Thresholds are chosen using validation F1 only. Holdout metrics are computed separately. Logistic regression is a Scikit-learn baseline, XGBoost is the serving model. The repository includes the generated CPU-compatible XGBoost JSON model and measured metrics; the same seed reproduces the experiment.
+For the load test, run a disposable local server with SQLite and install Locust separately (not in production dependencies). The benchmark refuses a non-local host. Actual benchmark settings, response latency, achieved throughput and errors are in [VALIDATION.md](VALIDATION.md). The intentionally constrained free-tier request limit is not capacity for real banking.
 
-| Holdout metric | XGBoost | Logistic regression |
-| --- | ---: | ---: |
-| ROC-AUC | 0.860 | 0.862 |
-| Average precision (PR-AUC) | 0.595 | 0.587 |
-| Precision | 57.3% | 58.5% |
-| Recall | 60.5% | 59.3% |
-| F1 | 0.588 | 0.589 |
-| Accuracy | 90.9% | 91.1% |
-| Brier score | 0.0629 | 0.0632 |
+## Hosting
 
-XGBoost's chosen validation threshold is 0.26. On the 4,800-sample holdout it produced 311 true positives, 232 false positives, 203 false negatives, 4,054 true negatives; 514 transactions were labeled fraud (10.7%). The baseline slightly beats XGBoost on ROC-AUC/F1; XGBoost wins average precision and recall. These are **synthetic holdout** results, not real bank fraud performance, calibrated risk probabilities, or promises of generalization. High-risk stress samples are for UI demonstration and do not enter training or reported metrics.
+The existing Vercel Hobby deployment and Neon Free PostgreSQL database remain in use; no paid service is required. Keep `DATABASE_URL` in the host's secrets only. Vercel and Neon free tiers impose quotas and cold starts; results from a laptop/cloud-local benchmark do not represent hosted capacity. [Vercel Hobby](https://vercel.com/docs/plans/hobby) · [Neon plans](https://neon.com/docs/introduction/plans).
 
-TreeSHAP is generated with XGBoost's `pred_contribs=True`. The detailed view includes all nine input features, including merchant risk. Scores retain full model precision and the UI shows a less-than-cutoff indicator for unflagged values that round to the threshold. The four largest absolute contributions are displayed in raw log-odds units; they explain the model, not causal fraud.
+## Legacy synthetic sandbox
 
-## Security scope
+The previous 24,000-row generated-data model and its 4,800-row holdout remain available only in clearly labeled legacy simulation mode. Its separate measured XGBoost ROC-AUC 0.860 and AP 0.595 are not real-data results. To reproduce it, run `python -m fraudshield.model` from the backend folder. Switching modes does not mix their metrics or ledgers.
 
-- Same-origin synthetic-only endpoints; reject cross-origin mutation, incorrect content type, large or unknown request fields and invalid session IDs. Limit requests and simulation batch size.
-- No payment integration, actual card/account storage, external data uploads or email notifications. Unpredictable 128-bit browser session tokens in sessionStorage; all ledger reads/writes are scoped to the presented token. This is not user authentication or authorization suitable for a bank.
-- Parameterized database queries; in-memory peer rate limiting; expiration and bounded storage. Rate limiting is per app process, not a distributed WAF; concurrent writes can temporarily exceed storage limits until next cleanup.
-- Browser CSP, frame denial, content-type and referrer protections; React text escaping; secrets environment-only. TLS is provided by the eventual host.
-- No private information in source or demo. Limitations: no authoritative financial validation, adversarial evasion model, drift monitoring, authentication, hardened cloud WAF, regulatory controls or formal penetration test. Treat this as a portfolio prototype.
+## Actual integrated dashboard screenshots
 
-## Free hosting — live public demo
+These are screenshots from the tested local SQLite preview using the newly trained model and actual held-out historical replay. They are not mockups or fabricated sample metrics.
 
-The public demo is deployed at [FraudShield AI](https://fraudshield-ai-taupe.vercel.app/) on Vercel Hobby with a dedicated Neon Free PostgreSQL database. The same trained model and React/FastAPI code are used. Live tests confirmed synthetic Batch 8, transaction stream start/pause, suspicious alerts, TreeSHAP explanation, and the same session ledger after refresh. No payment details were added.
+![Real-data replay and score cards](docs/screenshots/replay.jpg)
 
-The optional serverless configuration is in `main.py`, `requirements.txt`, `.python-version` and `vercel.json`. Set the dedicated database's TLS-enabled `DATABASE_URL` only in your deployment's sensitive environment settings; do not commit it. The Docker Compose setup remains the full local alternative. Vercel Hobby and Neon Free have resource quotas, cold starts, and no production banking guarantee. In-memory rate limiting is per function instance, not a distributed WAF. Render was tried but required card verification; it was not deployed there.
+![Model comparison with validation-selected model](docs/screenshots/model-evaluation.jpg)
 
-Official references: [Vercel Hobby](https://vercel.com/docs/plans/hobby), [FastAPI deployment](https://vercel.com/docs/frameworks/backend/fastapi), [Neon plans](https://neon.com/docs/introduction/plans).
+![Measured PSI monitoring after 56 historical records](docs/screenshots/monitoring.jpg)
 
-## Tests and portfolio notes
+## Résumé project description
 
-Run the same integration suite against a disposable PostgreSQL database by setting `TEST_DATABASE_URL`. The CI workflow builds React and tests SQLite and Postgres. The suite checks model holdout measurement, exact TreeSHAP additivity, real API prediction, persistence, session isolation/reset, validation, rate limiting, rejection of cross-origin/oversized/invalid requests, security headers and static frontend assets. See `VALIDATION.md` for observed local results and what remains unverified.
-
-**Suggested résumé description (only after personally reviewing the demo):** Developed a synthetic-data fraud-detection portfolio prototype using FastAPI, React, XGBoost, Scikit-learn, PostgreSQL and Docker; implemented streaming risk scoring, TreeSHAP explanations and holdout model evaluation on 4,800 synthetic transactions (ROC-AUC 0.860, PR-AUC 0.595).
-
-### Spatial dashboard
-
-The risk operations interface uses lightweight CSS 3D perspective and layered shield artwork, raised summary panels, a responsive layout, and reduced-motion preferences. Data charts, ledger tables and all controls remain flat for readability; the decorative scene does not represent actual transaction or security status. No added dependencies or external requests.
-
-The automatic synthetic stream pauses immediately when navigating to Model evaluation, from either navigation entry point. An already-started request may finish; the dashboard never schedules additional hidden transactions there. Return to Overview and explicitly start the stream to resume.
+- Developed a production-style fraud detection ML application using Python, Scikit-learn, XGBoost, FastAPI, React, PostgreSQL and Docker; trained and benchmarked three classifiers on 284,807 anonymized ULB transactions using chronological validation and an untouched 56,962-row test set.
+- Selected XGBoost using validation average precision, achieving held-out PR-AUC 0.7906, ROC-AUC 0.9793, precision 90.16%, recall 73.33% and F1 80.88%; implemented exact TreeSHAP explanations, historical-data replay, feature/prediction PSI and measured API monitoring.
+- Added session-scoped data persistence, security controls, automated integration tests and controlled local Locust benchmarking. Historical data replay and research metrics do not constitute validation for live banking decisions.

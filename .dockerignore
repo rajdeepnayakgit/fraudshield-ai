@@ -12,3 +12,8 @@ frontend/dist
 **/.pytest_cache
 .auditdeps
 *-audit*.json
+.data
+backend/data
+**/creditcard.csv
+benchmarks/raw
+.locust-bench

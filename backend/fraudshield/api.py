@@ -1,4 +1,4 @@
-"""Synthetic-only real time scoring API. No payment or personal data endpoints."""
+"""Anonymized historical replay and legacy synthetic scoring. No payment or personal data endpoints."""
 import os, re, time, uuid, threading, secrets
 from collections import defaultdict, deque
 from contextlib import asynccontextmanager
@@ -13,6 +13,8 @@ from starlette.exceptions import HTTPException as StarletteHTTPException
 from pydantic import BaseModel, Field, ConfigDict
 from .model import Detector, synthetic, FEATURES
 from .store import Store
+from .real_api import configure_real_routes, REPLAY_METHODS
+from starlette.concurrency import run_in_threadpool
 # Old browser-cached HTML can reference a Vite entry from a previous deployment.
 # Recover only known-shaped top-level entry bundles. Never redirect arbitrary
 # missing assets, API paths or user-supplied URLs.
@@ -53,7 +55,7 @@ class Limit:
             while q and q[0]<now-60: q.popleft()
             if len(q)>=limit:return False
             q.append(now); return True
-def create_app(store=None,detector=None):
+def create_app(store=None,detector=None,real_detector=None):
     limits=Limit()
     @asynccontextmanager
     async def lifespan(app):
@@ -107,9 +109,9 @@ def create_app(store=None,detector=None):
         try:
             if not app.state.store.ping(): raise RuntimeError('Database not ready')
         except Exception:
-            return JSONResponse({'status':'unavailable','database':mode,'synthetic_only':True,
+            return JSONResponse({'status':'unavailable','database':mode,'synthetic_only':False,'historical_replay_only':True,
                                  'detail':'Database temporarily unavailable. Please retry.'},503)
-        return {'status':'ready','database':mode,'synthetic_only':True,'version':'1.1.0'}
+        return {'status':'ready','database':mode,'synthetic_only':False,'historical_replay_only':True,'version':'1.1.0'}
     @app.get('/api/metrics')
     def metrics(): return app.state.detector.metrics
     @app.get('/api/transactions')
@@ -138,6 +140,24 @@ def create_app(store=None,detector=None):
     @app.delete('/api/transactions')
     def reset(s=Depends(session)):
         app.state.store.reset(s); return {'cleared':True}
+    configure_real_routes(app,session,real_detector)
+    @app.middleware('http')
+    async def record_performance(request,call_next):
+        started=time.perf_counter()
+        response=await call_next(request)
+        key=request.headers.get('x-demo-session','')
+        # Only relevant demo requests with a valid token are recorded. Never
+        # log payloads; avoid writes on denied cross-origin activity, and skip
+        # the monitoring poll itself so it cannot inflate its own throughput.
+        if (request.method,request.url.path) in REPLAY_METHODS and re.fullmatch(r'[0-9a-f]{32}',key) and response.status_code not in (403,429):
+            elapsed=(time.perf_counter()-started)*1000
+            try:
+                await run_in_threadpool(app.state.store.real_record_request,key,response.status_code,elapsed)
+            except Exception:
+                # Best-effort monitoring must not turn a successfully committed
+                # prediction batch into an error that encourages duplicate retry.
+                pass
+        return response
     dist=Path(os.getenv('FRAUD_FRONTEND_DIR',Path(__file__).resolve().parents[2]/'frontend'/'dist'))
     if dist.is_dir():
         app.mount('/assets',RecoverableAssets(dist),name='assets')
