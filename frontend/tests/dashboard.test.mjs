@@ -139,3 +139,53 @@ test('spatial decorations remain outside the interaction tree and reduce motion'
   assert.equal(behavior,'auto');
  });
 });
+
+test('model evaluation immediately pauses streaming from both entry points',async()=>{
+ let count=0,rows=[],finishRequest=null;
+ await mockDashboard(async(url,opts)=>{
+  if(url.endsWith('/health'))return [true,{status:'ready',database:'PostgreSQL'}];
+  if(url.endsWith('/metrics'))return [true,metrics];
+  if(url.endsWith('/transactions'))return [true,rows];
+  if(url.endsWith('/simulate')){
+   assert.equal(JSON.parse(opts.body).count,1);
+   count++;
+   // Keep an already-started request in flight while changing views.
+   await new Promise(resolve=>{finishRequest=()=>{rows=[{...fixture,id:'TX-in-flight'}];resolve()}});
+   return [true,rows];
+  }
+  throw new Error(url)
+ },async({w,text,button})=>{
+  await waitFor(()=>button('Start stream')&&!button('Start stream').disabled);
+  let nextTimer=0,active=new Map(),cancelled=[];
+  w.setInterval=(cb,ms)=>{assert.equal(ms,3000);const id=++nextTimer;active.set(id,cb);return id};
+  w.clearInterval=id=>{cancelled.push(id);active.delete(id)};
+  button('Start stream').click();await waitFor(()=>active.size===1&&!!button('Pause'));
+  const [firstId,firstTick]=[...active.entries()][0];
+  // The user has one legitimate request already in progress.
+  firstTick();await waitFor(()=>count===1&&!!finishRequest);
+  button('Model evaluation').click();
+  // Simulate a tick queued at the exact navigation boundary. It must be refused
+  // before effect cleanup even if it were delivered by the browser.
+  firstTick();
+  await waitFor(()=>text().includes('Stream paused')&&cancelled.includes(firstId));
+  assert.ok(text().includes('An already-started request may finish'));
+  assert.equal(active.size,0);
+  const complete=finishRequest;complete();
+  await waitFor(()=>!w.document.querySelector('.connection .dot.off'));
+  // A stale callback remains blocked even after the original request resolves.
+  firstTick();await new Promise(resolve=>setTimeout(resolve,50));assert.equal(count,1);
+  assert.equal(button('Pause'),undefined);
+  button('Overview').click();await waitFor(()=>!!button('Start stream')&&text().includes('TX-in-flight'));
+  assert.equal(active.size,0);
+  // Resume only on explicit request. The holdout metrics button is a second entry point.
+  button('Start stream').click();await waitFor(()=>active.size===1);
+  const [secondId,secondTick]=[...active.entries()][0];
+  // A callback belonging to the old timer cannot start a request after resuming.
+  firstTick();assert.equal(count,1);
+  button('View holdout metrics').click();
+  secondTick();await waitFor(()=>text().includes('Stream paused')&&cancelled.includes(secondId));
+  secondTick();assert.equal(count,1);assert.equal(active.size,0);
+  button('Overview').click();await waitFor(()=>!!button('Start stream'));
+  assert.equal(active.size,0);
+ });
+});

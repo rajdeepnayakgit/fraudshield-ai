@@ -100,3 +100,5 @@ Run the same integration suite against a disposable PostgreSQL database by setti
 ### Spatial dashboard
 
 The risk operations interface uses lightweight CSS 3D perspective and layered shield artwork, raised summary panels, a responsive layout, and reduced-motion preferences. Data charts, ledger tables and all controls remain flat for readability; the decorative scene does not represent actual transaction or security status. No added dependencies or external requests.
+
+The automatic synthetic stream pauses immediately when navigating to Model evaluation, from either navigation entry point. An already-started request may finish; the dashboard never schedules additional hidden transactions there. Return to Overview and explicitly start the stream to resume.
