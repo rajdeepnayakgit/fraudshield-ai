@@ -22,7 +22,7 @@ test('production React bundle mounts, submits simulation, filters, explains, tog
   return {ok:true,json:async()=>out};
  };
  try{
-  w.eval(bundle);
+  w.sessionStorage.setItem('fs-mode-v2','legacy');w.eval(bundle);
   const text=()=>w.document.body.textContent;
   const button=(str)=>[...w.document.querySelectorAll('button')].find(b=>b.textContent.includes(str));
   await waitFor(()=>text().includes('PostgreSQL')&&text().includes('Risk overview'));
@@ -45,7 +45,7 @@ async function mockDashboard(handler, verify){
  const w=dom.window;
  w.fetch=async(url,opts={})=>{const [ok,out]=await handler(url,opts);return {ok,json:async()=>out}};
  const ui={w,text:()=>w.document.body.textContent,button:(str)=>[...w.document.querySelectorAll('button')].find(b=>b.textContent.includes(str)),rows:()=>[...w.document.querySelectorAll('tbody tr')]};
- try{w.eval(bundle);await verify(ui);assert.deepEqual(errors,[])}finally{w.close()}
+ try{w.sessionStorage.setItem('fs-mode-v2','legacy');w.eval(bundle);await verify(ui);assert.deepEqual(errors,[])}finally{w.close()}
 }
 test('database startup outage and simulation failure both support explicit retry',async()=>{
  let ready=false, ledgerFails=false, simulationFails=false, rows=[fixture];

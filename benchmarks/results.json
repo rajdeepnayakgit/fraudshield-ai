@@ -1,0 +1,181 @@
+{
+  "measured_at": "2026-12-29T20:46:00+05:30",
+  "tool": "Locust 2.43.0",
+  "environment": {
+    "os": "Linux",
+    "python": "3.12.16",
+    "uvicorn_workers": 1,
+    "db": "disposable SQLite",
+    "bind": "loopback only",
+    "omp_threads": 1,
+    "openblas_threads": 1,
+    "mkl_threads": 1,
+    "cpu_visible": 9
+  },
+  "notes": [
+    "Client-observed HTTP latency including local transport. Percentiles approximated by Locust.",
+    "Anonymized held-out replay count 2 per POST; mix weights replay 4, ledger GET 2, monitoring GET 1.",
+    "Each profile used fresh server + database; readiness probes share rate limiter budget. The stress profile intentionally includes HTTP 429, not server processing errors.",
+    "The measurements are local, not cloud/Vercel or bank capacity.",
+    "Final Locust console summaries are authoritative; periodic CSV snapshots can lag the final count. Mean/max are console-rounded milliseconds."
+  ],
+  "profiles": [
+    {
+      "profile": "baseline",
+      "users": 3,
+      "requested_duration_s": 40,
+      "wait_s": [
+        3,
+        5
+      ],
+      "spawn_rate_per_s": 3,
+      "results": [
+        {
+          "method": "GET",
+          "endpoint": "GET /api/real/monitoring",
+          "requests": 6,
+          "failures": 0,
+          "throughput_rps": 0.16,
+          "mean_ms": 25,
+          "minimum_ms": 4,
+          "maximum_ms": 47,
+          "median_ms": 19,
+          "p50_ms": 24,
+          "p95_ms": 47,
+          "p99_ms": 47
+        },
+        {
+          "method": "GET",
+          "endpoint": "GET /api/real/transactions",
+          "requests": 7,
+          "failures": 0,
+          "throughput_rps": 0.19,
+          "mean_ms": 36,
+          "minimum_ms": 7,
+          "maximum_ms": 85,
+          "median_ms": 22,
+          "p50_ms": 22,
+          "p95_ms": 86,
+          "p99_ms": 86
+        },
+        {
+          "method": "POST",
+          "endpoint": "POST /api/real/replay (2 rows)",
+          "requests": 16,
+          "failures": 0,
+          "throughput_rps": 0.43,
+          "mean_ms": 36,
+          "minimum_ms": 14,
+          "maximum_ms": 116,
+          "median_ms": 26,
+          "p50_ms": 26,
+          "p95_ms": 120,
+          "p99_ms": 120
+        },
+        {
+          "method": "ALL",
+          "endpoint": "Aggregated",
+          "requests": 29,
+          "failures": 0,
+          "throughput_rps": 0.78,
+          "mean_ms": 34,
+          "minimum_ms": 4,
+          "maximum_ms": 116,
+          "median_ms": 26,
+          "p50_ms": 26,
+          "p95_ms": 86,
+          "p99_ms": 120
+        }
+      ],
+      "failures": []
+    },
+    {
+      "profile": "rate_limit",
+      "users": 8,
+      "requested_duration_s": 25,
+      "wait_s": [
+        0.8,
+        1.2
+      ],
+      "spawn_rate_per_s": 8,
+      "results": [
+        {
+          "method": "GET",
+          "endpoint": "GET /api/real/monitoring",
+          "requests": 28,
+          "failures": 20,
+          "throughput_rps": 1.17,
+          "mean_ms": 21,
+          "minimum_ms": 4,
+          "maximum_ms": 231,
+          "median_ms": 10,
+          "p50_ms": 10,
+          "p95_ms": 46,
+          "p99_ms": 230
+        },
+        {
+          "method": "GET",
+          "endpoint": "GET /api/real/transactions",
+          "requests": 44,
+          "failures": 29,
+          "throughput_rps": 1.84,
+          "mean_ms": 30,
+          "minimum_ms": 3,
+          "maximum_ms": 227,
+          "median_ms": 16,
+          "p50_ms": 16,
+          "p95_ms": 120,
+          "p99_ms": 230
+        },
+        {
+          "method": "POST",
+          "endpoint": "POST /api/real/replay (2 rows)",
+          "requests": 116,
+          "failures": 81,
+          "throughput_rps": 4.85,
+          "mean_ms": 45,
+          "minimum_ms": 2,
+          "maximum_ms": 512,
+          "median_ms": 15,
+          "p50_ms": 16,
+          "p95_ms": 220,
+          "p99_ms": 450
+        },
+        {
+          "method": "ALL",
+          "endpoint": "Aggregated",
+          "requests": 188,
+          "failures": 130,
+          "throughput_rps": 7.85,
+          "mean_ms": 38,
+          "minimum_ms": 2,
+          "maximum_ms": 512,
+          "median_ms": 15,
+          "p50_ms": 15,
+          "p95_ms": 190,
+          "p99_ms": 450
+        }
+      ],
+      "failures": [
+        {
+          "method": "GET",
+          "endpoint": "GET /api/real/transactions",
+          "status": 429,
+          "occurrences": 29
+        },
+        {
+          "method": "GET",
+          "endpoint": "GET /api/real/monitoring",
+          "status": 429,
+          "occurrences": 20
+        },
+        {
+          "method": "POST",
+          "endpoint": "POST /api/real/replay (2 rows)",
+          "status": 429,
+          "occurrences": 81
+        }
+      ]
+    }
+  ]
+}

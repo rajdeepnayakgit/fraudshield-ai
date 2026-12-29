@@ -14,3 +14,11 @@ __pycache__/
 .DS_Store
 .auditdeps/
 *-audit*.json
+
+# Downloaded source data, benchmark runtime output and local environment
+backend/data/
+creditcard.csv
+benchmarks/raw/
+.locust-bench/
+
+.data/
