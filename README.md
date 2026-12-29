@@ -96,3 +96,7 @@ Official references: [Vercel Hobby](https://vercel.com/docs/plans/hobby), [FastA
 Run the same integration suite against a disposable PostgreSQL database by setting `TEST_DATABASE_URL`. The CI workflow builds React and tests SQLite and Postgres. The suite checks model holdout measurement, exact TreeSHAP additivity, real API prediction, persistence, session isolation/reset, validation, rate limiting, rejection of cross-origin/oversized/invalid requests, security headers and static frontend assets. See `VALIDATION.md` for observed local results and what remains unverified.
 
 **Suggested résumé description (only after personally reviewing the demo):** Developed a synthetic-data fraud-detection portfolio prototype using FastAPI, React, XGBoost, Scikit-learn, PostgreSQL and Docker; implemented streaming risk scoring, TreeSHAP explanations and holdout model evaluation on 4,800 synthetic transactions (ROC-AUC 0.860, PR-AUC 0.595).
+
+### Spatial dashboard
+
+The risk operations interface uses lightweight CSS 3D perspective and layered shield artwork, raised summary panels, a responsive layout, and reduced-motion preferences. Data charts, ledger tables and all controls remain flat for readability; the decorative scene does not represent actual transaction or security status. No added dependencies or external requests.

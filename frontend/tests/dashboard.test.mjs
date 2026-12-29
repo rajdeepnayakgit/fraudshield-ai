@@ -113,3 +113,29 @@ test('boundary score display is consistent with stored flag and all nine input f
   assert.ok([...w.document.querySelectorAll('.featuregrid>div')].some(x=>x.textContent.includes('merchant risk')&&x.textContent.includes('0.812')));
  });
 });
+
+test('spatial decorations remain outside the interaction tree and reduce motion',async()=>{
+ const cssAsset=index.match(/href="(\/assets\/[^"]+\.css)"/)[1];
+ const css=fs.readFileSync(path.join('dist',cssAsset),'utf8');
+ assert.match(css,/perspective:620px/);
+ assert.match(css,/transform-style:preserve-3d/);
+ assert.match(css,/@media\(prefers-reduced-motion:reduce\)/);
+ assert.match(css,/\.security-float\{animation:none!important\}/);
+ await mockDashboard(url=>{
+  if(url.endsWith('/health'))return [true,{status:'ready',database:'PostgreSQL'}];
+  if(url.endsWith('/metrics'))return [true,metrics];
+  if(url.endsWith('/transactions'))return [true,[fixture]];
+  throw new Error(url);
+ },async({w,text,rows})=>{
+  await waitFor(()=>rows().length===1);
+  const decoration=w.document.querySelector('.security-scene');
+  assert.equal(decoration.getAttribute('aria-hidden'),'true');
+  assert.equal(decoration.querySelectorAll('button,a,input,select,[tabindex]').length,0);
+  let behavior;
+  w.matchMedia=()=>({matches:true});
+  w.HTMLElement.prototype.scrollIntoView=opts=>{behavior=opts.behavior};
+  rows()[0].querySelector('button').click();
+  await waitFor(()=>text().includes('Why this score?')&&behavior);
+  assert.equal(behavior,'auto');
+ });
+});
