@@ -6,12 +6,36 @@ from datetime import datetime, timezone, timedelta
 from pathlib import Path
 from urllib.parse import urlsplit
 from fastapi import FastAPI, Request, HTTPException, Header, Depends
-from fastapi.responses import JSONResponse, FileResponse
+from fastapi.responses import JSONResponse, FileResponse, RedirectResponse
 from fastapi.exceptions import RequestValidationError
 from fastapi.staticfiles import StaticFiles
+from starlette.exceptions import HTTPException as StarletteHTTPException
 from pydantic import BaseModel, Field, ConfigDict
 from .model import Detector, synthetic, FEATURES
 from .store import Store
+# Old browser-cached HTML can reference a Vite entry from a previous deployment.
+# Recover only known-shaped top-level entry bundles. Never redirect arbitrary
+# missing assets, API paths or user-supplied URLs.
+ENTRY_BUNDLE = re.compile(r'index-[A-Za-z0-9_-]{8,64}\.(js|css)\Z')
+class RecoverableAssets(StaticFiles):
+    def __init__(self, dist):
+        super().__init__(directory=dist/'assets')
+        self.entries={}
+        try:
+            html=(dist/'index.html').read_text(encoding='utf-8')
+            for filename in re.findall(r'(?:src|href)=["\']/assets/(index-[A-Za-z0-9_-]{8,64}\.(?:js|css))["\']',html):
+                if (dist/'assets'/filename).is_file():self.entries[filename.rsplit('.',1)[1]]=filename
+        except OSError:
+            pass
+    async def get_response(self,path,scope):
+        try:
+            return await super().get_response(path,scope)
+        except StarletteHTTPException as exc:
+            match=ENTRY_BUNDLE.fullmatch(path)
+            if exc.status_code!=404 or not match:raise
+            current=self.entries.get(match.group(1))
+            if not current or current==path:raise
+            return RedirectResponse('/assets/'+current,status_code=307,headers={'Cache-Control':'no-store'})
 class Batch(BaseModel):
     model_config=ConfigDict(extra='forbid',strict=True)
     count:int=Field(default=1,ge=1,le=12)
@@ -116,8 +140,8 @@ def create_app(store=None,detector=None):
         app.state.store.reset(s); return {'cleared':True}
     dist=Path(os.getenv('FRAUD_FRONTEND_DIR',Path(__file__).resolve().parents[2]/'frontend'/'dist'))
     if dist.is_dir():
-        app.mount('/assets',StaticFiles(directory=dist/'assets'),name='assets')
+        app.mount('/assets',RecoverableAssets(dist),name='assets')
         @app.get('/')
-        def home():return FileResponse(dist/'index.html')
+        def home():return FileResponse(dist/'index.html',headers={'Cache-Control':'no-store, max-age=0','CDN-Cache-Control':'no-store','Vercel-CDN-Cache-Control':'no-store'})
     return app
 app=create_app()
