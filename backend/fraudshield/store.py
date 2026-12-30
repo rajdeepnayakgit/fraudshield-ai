@@ -131,6 +131,10 @@ class Store:
     def real_snapshot(self,session,window_seconds=300):
         now=time.time()
         with self.connect() as c:
+            # Read all three components in one database snapshot. Separate
+            # SELECTs at SQLite autocommit or PostgreSQL READ COMMITTED can
+            # mix a pre-replay cursor with post-replay rows/telemetry.
+            self.execute(c,'SET TRANSACTION ISOLATION LEVEL REPEATABLE READ READ ONLY' if self.pg else 'BEGIN')
             state=self.execute(c,'SELECT cursor FROM real_replay_state WHERE session_id=? AND touched>=?',(session,now-86400)).fetchone()
             rows=self._real_rows(c,session,now)
             reqs=[dict(status=int(row[0]),latency_ms=float(row[1])) for row in self.execute(c,'SELECT status,latency_ms FROM real_requests WHERE session_id=? AND created>=? ORDER BY created DESC,id DESC LIMIT 300',(session,now-window_seconds)).fetchall()]

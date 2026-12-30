@@ -2,6 +2,7 @@
 import math, os, tempfile, unittest, time
 from concurrent.futures import ThreadPoolExecutor
 from copy import deepcopy
+from unittest.mock import patch
 from fastapi.testclient import TestClient
 from fraudshield.api import create_app
 from fraudshield.store import Store
@@ -93,6 +94,33 @@ class RealAPI(unittest.TestCase):
         self.assertEqual(b['performance']['requests'],0)
         self.assertIsNone(b['performance']['p95_ms'])
         self.assertIn('Historical enriched',m['drift']['replay_note'])
+    def test_monitoring_snapshot_consistent_across_concurrent_replay(self):
+        # WAL lets an isolated SQLite writer commit while the reader retains
+        # its snapshot. PostgreSQL uses the same test through the CI service.
+        if not self.store.pg:
+            with self.store.connect() as c: c.execute('PRAGMA journal_mode=WAL').fetchone()
+        writer=Store(self.store.url)
+        writer.ping()
+        session='c'*32
+        original=self.store.execute
+        interleaved=[]
+        def execute(c,q,p=()):
+            cursor=original(c,q,p)
+            if q.startswith('SELECT cursor FROM real_replay_state') and not interleaved:
+                interleaved.append(True)
+                writer.real_replay(session,1,len(self.detector.replay),
+                    lambda start,end:[{'id':'snapshot-interleave','timestamp':'2026-12-30T00:00:00+00:00'}])
+                writer.real_record_request(session,200,1.25)
+            return cursor
+        with patch.object(self.store,'execute',side_effect=execute):
+            before=self.store.real_snapshot(session)
+        self.assertTrue(interleaved)
+        self.assertEqual(before,(0,[],[]))
+        after=self.store.real_snapshot(session)
+        self.assertEqual(after[0],1)
+        self.assertEqual(len(after[1]),1)
+        self.assertEqual(len(after[2]),1)
+
     def test_expired_cursor_and_telemetry_not_returned(self):
         self.replay(3)
         with self.store.connect() as c:
