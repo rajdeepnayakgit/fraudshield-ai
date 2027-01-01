@@ -82,14 +82,15 @@ class Store:
     def _lock_replay(self,c,session,now):
         if not self.pg: self.execute(c,'BEGIN IMMEDIATE')
         inserted=self.execute(c,'INSERT INTO real_replay_state(session_id,cursor,touched) VALUES (?,0,?) ON CONFLICT (session_id) DO NOTHING',(session,now))
+        # Ledger reads and failed requests can precede the first successful
+        # replay. Their five-minute window is independent of cursor lifetime.
+        # Only an explicit reset clears current request measurements.
         if inserted.rowcount==1:
             self.execute(c,'DELETE FROM real_transactions WHERE session_id=?',(session,))
-            self.execute(c,'DELETE FROM real_requests WHERE session_id=?',(session,))
         lock=' FOR UPDATE' if self.pg else ''
         cursor,touched=self.execute(c,'SELECT cursor,touched FROM real_replay_state WHERE session_id=?'+lock,(session,)).fetchone()
         if touched<now-86400:
             self.execute(c,'DELETE FROM real_transactions WHERE session_id=?',(session,))
-            self.execute(c,'DELETE FROM real_requests WHERE session_id=?',(session,))
             cursor=0
             self.execute(c,'UPDATE real_replay_state SET cursor=0,touched=? WHERE session_id=?',(now,session))
         return int(cursor)
