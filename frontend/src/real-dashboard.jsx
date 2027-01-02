@@ -114,7 +114,7 @@ function Monitoring({monitor,Stat,refresh,busy,health,error}){
  <section className="panel">
   <div className="panelhead"><div><div className="eyebrow">POPULATION STABILITY INDEX</div><h2>Feature & prediction drift</h2></div><button className="ghost" onClick={refresh} disabled={busy||!health}>{busy?'Refreshing…':'Refresh monitoring'}</button></div>
   {error&&<p role="alert" className="error">{error}</p>}
-  {!ready?<div className="stream-note">Insufficient sample for reliable PSI; replay at least {number(drift.min_samples)} records. A missing value is not evidence of source stability.</div>:<div className="stream-note">PSI compares observed replay distributions with the training reference. The replay includes intentionally enriched fraud cases, so PSI may reflect sample selection as well as source distribution differences. Visual alerts are heuristics, not proof that fraud detection quality changed.</div>}
+  {!monitor?<div className="stream-note">Monitoring data unavailable. Refresh to obtain current measurements.</div>:!ready?<div className="stream-note">Insufficient sample for reliable PSI; replay at least {number(drift.min_samples)} records. A missing value is not evidence of source stability.</div>:<div className="stream-note">PSI compares observed replay distributions with the training reference. The replay includes intentionally enriched fraud cases, so PSI may reflect sample selection as well as source distribution differences. Visual alerts are heuristics, not proof that fraud detection quality changed.</div>}
   <div className="tablewrap"><table aria-label="Feature and prediction PSI"><thead><tr><th>Distribution</th><th>PSI</th><th>Status</th></tr></thead><tbody><tr><th scope="row">Prediction score</th><td>{fixed(prediction.psi)}</td><td><span className={'badge '+psiClass(prediction.status)}>{psiStatus(prediction.status)}</span></td></tr>{features.map(f=><tr key={f.feature}><th scope="row">{f.feature}</th><td>{fixed(f.psi)}</td><td><span className={'badge '+psiClass(f.status)}>{psiStatus(f.status)}</span></td></tr>)}</tbody></table></div>
   <p className="muted">Reference: {drift.reference||'—'} · Current window: {number(drift.window_size)} records · Retained: {number(drift.retained_rows)} · History window: {number(drift.history_window_size)} records · Typical PSI interpretation: &lt;0.10 small, 0.10–0.25 moderate, ≥0.25 large. This is a heuristic distribution comparison; all values and statuses shown are computed by the API. {drift.replay_note||''}</p>
  </section>
@@ -133,7 +133,7 @@ export function RealDashboard({api,SecurityScene,Stat,Chart,riskScore,onMode}){
  const safelySet=(fn)=>{if(alive.current)fn()};
  const navigate=id=>{pause();setView(id);setSelected(null);setFilter('all');setPage(0)};
  const changeMode=()=>{pause();onMode('legacy')};
- const fetchMonitor=async()=>{try{const result=await api('real/monitoring');safelySet(()=>{setState(s=>({...s,monitor:result}));setMonitorError('')});return result}catch(e){safelySet(()=>setMonitorError(e.message));return null}};
+ const fetchMonitor=async()=>{try{const result=await api('real/monitoring');safelySet(()=>{setState(s=>({...s,monitor:result}));setMonitorError('')});return result}catch(e){safelySet(()=>{setState(s=>({...s,monitor:null}));setMonitorError(e.message)});return null}};
  const retry=async()=>{
   if(lock.current)return;lock.current=true;pause();safelySet(()=>{setBusy(true);setStatus('Connecting');setError('');setMonitorError('');setState(s=>({...s,health:null}))});
   try{

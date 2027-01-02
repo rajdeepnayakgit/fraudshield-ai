@@ -178,3 +178,23 @@ test('renders actual generated artifact metadata with its validation-selected wi
   assert.ok(text().includes((actual.models.logistic_regression.threshold*100).toFixed(6)+'%'), 'near-one validation threshold retains precision');
  });
 });
+
+test('failed monitoring does not display stale measurements or disable replay using stale exhausted data',async()=>{
+ let unavailable=false, processed=100;
+ await run(url=>{
+  if(url==='/api/health')return[true,{status:'ready',database:'SQLite preview'}];
+  if(url==='/api/real/metrics')return[true,metrics];
+  if(url==='/api/real/transactions')return[true,[]];
+  if(url==='/api/real/monitoring')return unavailable?[false,{detail:'Monitoring unavailable'}]:[true,monitor(processed,true)];
+  throw Error(url);
+ },async({text,button})=>{
+  await wait(()=>text().includes('Replay complete')&&button('Replay 8').disabled);
+  button('Monitoring').click();await wait(()=>text().includes('74.6 ms')&&button('Refresh monitoring')&&!button('Refresh monitoring').disabled);
+  unavailable=true;processed=0;button('Refresh monitoring').click();
+  await wait(()=>text().includes('Monitoring unavailable')&&!button('Refresh monitoring').disabled);
+  assert.ok(!text().includes('74.6 ms'),'do not display previous successful latency as current');
+  button('Overview').click();await wait(()=>button('Replay 8'));
+  assert.ok(!text().includes('Replay complete'),'outdated completion cannot be authoritative');
+  assert.ok(!button('Replay 8').disabled,'replay may be attempted when cursor status is unknown');
+ });
+});
