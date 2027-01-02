@@ -1,5 +1,5 @@
 """Real-replay API contract + persistence/monitoring security regressions."""
-import math, os, tempfile, unittest, time
+import math, os, tempfile, unittest, time, uuid
 from concurrent.futures import ThreadPoolExecutor
 from copy import deepcopy
 from unittest.mock import patch
@@ -55,6 +55,27 @@ class RealAPI(unittest.TestCase):
             batches=list(pool.map(lambda _:self.replay(8),[None,None]))
         self.assertEqual(sorted(x['source_index'] for batch in batches for x in batch),list(range(200,216)))
         self.assertEqual(len(self.client.get('/api/real/transactions',headers=self.a).json()),16)
+    def test_first_replay_preserves_recent_requests_until_explicit_reset(self):
+        # setUp resets its tokens and thus pre-creates cursors. A new browser
+        # first reads the empty ledger before a cursor has ever existed.
+        for expired in (False, True):
+            token=uuid.uuid4().hex
+            headers={'X-Demo-Session':token}
+            def stats():
+                return self.client.get('/api/real/monitoring',headers=headers).json()['performance']
+            if expired:
+                with self.store.connect() as c:
+                    self.store.execute(c,'INSERT INTO real_replay_state(session_id,cursor,touched) VALUES (?,?,?)',
+                                       (token,4,time.time()-86401))
+            self.assertEqual(self.client.get('/api/real/transactions',headers=headers).json(),[])
+            self.assertEqual(self.client.post('/api/real/replay',headers=headers,json={'count':0}).status_code,422)
+            self.assertEqual(stats()['requests'],2)
+            self.assertEqual(self.replay(1,headers)[0]['source_index'],200)
+            after=stats()
+            self.assertEqual((after['requests'],after['errors']),(3,1))
+            self.assertAlmostEqual(after['error_rate'],1/3)
+            self.assertEqual(self.client.delete('/api/real/transactions',headers=headers).status_code,200)
+            self.assertEqual(stats()['requests'],0)
     def test_isolation_and_reset(self):
         self.replay(3);self.replay(2,self.b)
         self.client.delete('/api/real/transactions',headers=self.a)

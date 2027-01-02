@@ -98,7 +98,7 @@ test('real replay pauses synchronously on monitoring/model navigation and stops 
   throw Error(url)
  },async({w,text,button})=>{
   await wait(()=>button('Start replay')&&!button('Start replay').disabled&&!button('Replay 8').disabled);
-  let idx=0;const timers=new Map();w.setInterval=(cb,ms)=>{assert.equal(ms,3000);timers.set(++idx,cb);return idx};w.clearInterval=id=>timers.delete(id);
+  let idx=0;const timers=new Map();w.setInterval=(cb,ms)=>{assert.equal(ms,4000);timers.set(++idx,cb);return idx};w.clearInterval=id=>timers.delete(id);
   button('Start replay').click();await wait(()=>timers.size===1);
   const oldTick=[...timers.values()][0];oldTick();await wait(()=>processed===1&&!!resolveRequest);
   button('Monitoring').click();oldTick();await wait(()=>timers.size===0&&text().includes('Replay paused'));
@@ -111,6 +111,32 @@ test('real replay pauses synchronously on monitoring/model navigation and stops 
   await wait(()=>text().includes('Replay complete')&&timers.size===0);
   assert.ok(button('Start replay').disabled);assert.equal(processed,2);
  })
+});
+test('automatic replay stays below the 60-request rolling minute limit including startup',async()=>{
+ let processed=0;
+ await run(url=>{
+  if(url==='/api/health')return [true,{status:'ready',database:'SQLite preview'}];
+  if(url==='/api/real/metrics')return [true,metrics];
+  if(url==='/api/real/transactions')return [true,[]];
+  if(url==='/api/real/monitoring')return [true,monitor(processed)];
+  if(url==='/api/real/replay')return [true,[mockRow(++processed,0,false,.03)]];
+  throw Error(url);
+ },async({w,button,requests,text})=>{
+  await wait(()=>button('Replay 8')&&!button('Replay 8').disabled);
+  let tick,interval;
+  w.setInterval=(callback,ms)=>{tick=callback;interval=ms;return 1};
+  w.clearInterval=()=>{};
+  button('Start replay').click();
+  await wait(()=>tick);
+  assert.ok(text().includes('every '+interval/1000+' seconds'));
+  const startup=requests.length;
+  tick();
+  await wait(()=>processed===1&&!button('Replay 8').disabled);
+  const perTick=requests.length-startup;
+  assert.ok(perTick>0);
+  assert.ok(startup+Math.floor(60000/interval)*perTick<60);
+  assert.ok((Math.floor(60000/interval)+1)*perTick<60);
+ });
 });
 test('real API failure shows explicit retry; legacy mode is opt-in, not silent synthetic fallback',async()=>{
  let available=false,legacyRows=[];
@@ -150,5 +176,25 @@ test('renders actual generated artifact metadata with its validation-selected wi
   assert.ok(text().includes('Open Database License'));
   assert.ok(text().includes('0.0105%'), 'nonzero false-positive rate is not rounded to 0%');
   assert.ok(text().includes((actual.models.logistic_regression.threshold*100).toFixed(6)+'%'), 'near-one validation threshold retains precision');
+ });
+});
+
+test('failed monitoring does not display stale measurements or disable replay using stale exhausted data',async()=>{
+ let unavailable=false, processed=100;
+ await run(url=>{
+  if(url==='/api/health')return[true,{status:'ready',database:'SQLite preview'}];
+  if(url==='/api/real/metrics')return[true,metrics];
+  if(url==='/api/real/transactions')return[true,[]];
+  if(url==='/api/real/monitoring')return unavailable?[false,{detail:'Monitoring unavailable'}]:[true,monitor(processed,true)];
+  throw Error(url);
+ },async({text,button})=>{
+  await wait(()=>text().includes('Replay complete')&&button('Replay 8').disabled);
+  button('Monitoring').click();await wait(()=>text().includes('74.6 ms')&&button('Refresh monitoring')&&!button('Refresh monitoring').disabled);
+  unavailable=true;processed=0;button('Refresh monitoring').click();
+  await wait(()=>text().includes('Monitoring unavailable')&&!button('Refresh monitoring').disabled);
+  assert.ok(!text().includes('74.6 ms'),'do not display previous successful latency as current');
+  button('Overview').click();await wait(()=>button('Replay 8'));
+  assert.ok(!text().includes('Replay complete'),'outdated completion cannot be authoritative');
+  assert.ok(!button('Replay 8').disabled,'replay may be attempted when cursor status is unknown');
  });
 });
